@@ -1,5 +1,5 @@
 #!/bin/bash
-lib_version="1.2.0nix"
+lib_version="1.3.0nix"
 
 . /usr/local/etc/inventory/priv.conf.sh
 
@@ -205,7 +205,11 @@ else
 fi
 
 writeln "detecting software ..."
-sw=`/usr/local/etc/inventory/fn.swjson.sh`
+# При сбое запроса не отправляем неполный отпечаток.
+if ! sw=$(/usr/local/etc/inventory/fn.swjson.sh); then
+    writeln "ERROR: software inventory failed"
+    exit 1
+fi
 
 writeln "complete."
 
