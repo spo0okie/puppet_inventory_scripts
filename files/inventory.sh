@@ -1,5 +1,5 @@
 #!/bin/bash
-lib_version="1.3.0nix"
+lib_version="1.3.1nix"
 
 . /usr/local/etc/inventory/priv.conf.sh
 
@@ -41,22 +41,22 @@ getMAClist() {
 	ip -o -f inet link | grep -E -v '^[0-9]+: (lo|docker[0-9]+|br-[0-9a-f]{10,}|veth[0-9a-f]{6,}@if[0-9]+|ovs\-|xenbr[0-9]+|xapi[0-9]+|vif[0-9]+\.[0-9]+|lxc.+@if[0-9]+|cilium_)' | sed 's/\s\{1,\}/ /g' | cut -d\\ -f2 | cut -d' ' -f3
 }
 
-#https://gist.github.com/cdown/1163649#gistcomment-4291617
-# encode special characters per RFC 3986
+# Кодируем байты по RFC 3986. Большие отпечатки передаём в awk через stdin.
 urlencode() {
-    local LC_ALL=C # support unicode = loop bytes, not characters
-    local c i n=${#1}
-    for (( i=0; i<n; i++ )); do
-        c="${1:i:1}"
-        case "$c" in
-            [-_.~A-Za-z0-9]) # also encode ;,/?:@&=+$!*'()# == encodeURIComponent in javascript
-            #[-_.~A-Za-z0-9\;,/?:@\&=+\$!*\'\(\)#]) # dont encode ;,/?:@&=+$!*'()# == encodeURI in javascript
-               printf '%s' "$c" ;;
-            *) printf '%%%+02X' "'$c" |sed 's/%FFFFFFFFFFFFFF/%/';;     #у меня тут косяк, что в RHEL5 printf трактует перменную как SIGNED char,
-                                                                                                                                        #https://stackoverflow.com/questions/31090616/printf-adds-extra-ffffff-to-hex-print-from-a-char-array
-        esac
-    done
-    echo
+    # Дополнительный перевод строки завершает последнюю запись даже у пустой строки.
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        BEGIN {
+            for (i = 1; i < 256; i++) {
+                c = sprintf("%c", i)
+                encoded[c] = (c ~ /^[-_.~A-Za-z0-9]$/) ? c : sprintf("%%%02X", i)
+            }
+        }
+        NR > 1 { printf "%%0A" }
+        {
+            for (i = 1; i <= length($0); i++)
+                printf "%s", encoded[substr($0, i, 1)]
+        }
+    '
 }
 
 _test_urlencode() {
@@ -105,7 +105,9 @@ respCompId() {
 	tr -d ' \t\r\n' < "$respfile" | grep -o '"id":[0-9]\{1,\}' | head -n 1 | cut -d: -f2
 }
 
+# Готовим форму и отдельно измеряем запрос до получения ответа.
 updRecord() {
+    local started_ms curl_exit
     writeln "data gathered:"
     writeln "domain_id=$domain_id"
     writeln "name=$comp"
@@ -123,8 +125,8 @@ updRecord() {
 	compid=`readCompId`
 	writeln "saved comp id=${compid:-<none>}"
 
-    writeln "sending data ..."
-    writeln curl -X POST $url
+    writeln "preparing POST data ..."
+    started_ms=$(date +%s%3N)
 	#передача данных в виде аргументов вызывает ошибку argument list too long при большом количестве ПО
     #поддержка --data-urlencode добавилась только в curl 7.18, а в Centos 5 используется 7.15
 	{
@@ -138,7 +140,12 @@ updRecord() {
         echo -n "&mac=$(urlencode "$mac")"
 		#если сохраненной записи в БД уже нет, сервер сам откатится на поиск по имени и создание новой
         [ -n "$compid" ] && echo -n "&id=$compid"
-    } > $datafile
+    } > "$datafile"
+    writeln "POST prepared in $(($(date +%s%3N) - started_ms)) ms"
+
+    writeln "sending data ..."
+    writeln curl -X POST $url
+    started_ms=$(date +%s%3N)
 
 	#тело ответа нужно отдельно от лога: из него забирается ID записи
     http_code=`curl -X POST \
@@ -149,7 +156,8 @@ updRecord() {
         -o "$respfile" \
         -w '%{http_code}' \
         $url 2>> $logfile`
-    writeln "curl exit=$? http=$http_code"
+    curl_exit=$?
+    writeln "curl exit=$curl_exit http=$http_code elapsed=$(($(date +%s%3N) - started_ms)) ms"
     cat "$respfile" >> $logfile
     echo >> $logfile
 

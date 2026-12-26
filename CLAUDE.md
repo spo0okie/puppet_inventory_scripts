@@ -31,7 +31,7 @@ Puppet-модуль `spoo_inv` (upstream: `puppet_inventory_scripts`), кото�
 ```
 
 Результат работы и ответ сервера пишутся в `$logfile` (по умолчанию `/var/log/inventory.log`);
-последний отправленный body лежит в `/var/log/inventory.data`.
+`POST prepared` показывает время формирования тела запроса, `curl ... elapsed` включает ожидание ответа сервера. Последний отправленный body лежит в `/var/log/inventory.data`.
 
 ## Поток данных
 
@@ -102,8 +102,8 @@ Puppet-модуль `spoo_inv` (upstream: `puppet_inventory_scripts`), кото�
 
 Проверено на CentOS 5/6/7/8, Ubuntu 16/18, Debian 9–12. Почти все странности кода — следствие этого:
 
-* свой `urlencode` на bash, потому что `curl --data-urlencode` появился в 7.18, а в CentOS 5 стоит 7.15;
-* в `urlencode` есть костыль `sed 's/%FFFFFFFFFFFFFF/%/'` — в RHEL5 `printf` трактует символ как signed char;
+* свой `urlencode` на awk, потому что `curl --data-urlencode` появился в 7.18, а в CentOS 5 стоит 7.15;
+* `urlencode` читает данные из stdin в `LC_ALL=C`, чтобы кодировать UTF-8 по байтам без ограничения размера аргумента команды на уровне ОС.
 * awk-код должен работать в mawk (Ubuntu 16/18, Debian 9/10 — это mawk 1.3.3), а не только в gawk;
   в частности, mawk 1.3.3 **не понимает POSIX-классы** `[[:space:]]`/`[[:alpha:]]` — в регулярках `disks.awk`
   используется только `[ \t]` и явные диапазоны;
